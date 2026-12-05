@@ -39,3 +39,18 @@ Reproduce the CPU/allocation benchmark with `php benchmarks/run.php 256 accepted
 | 256 exhausted | 672.279 | 567.251 | 406624 | 351328 |
 
 Reversed-order fallback controls gave before/after 423.653/432.163 and 424.724/421.454 us. The fallback path is effectively unchanged within observed run-to-run variation; do not claim a speed-up there. No production-provider latency, concurrency or real network throughput was measured. Benchmark figures are indicative, not service-level guarantees.
+
+## Independent report-model and diagnostic audit
+
+The GitHub Actions push run 47516131181 (commit 11c47ef) passed on PHP 8.4 and 8.5. PHP 8.5: 33 PHPUnit cases, 6048 assertions, 100% line coverage (149/149), no PHPStan errors. The manual mutation job was skipped.
+
+This revision adds trace-redaction regressions with `zend.exception_ignore_args=0` and a repeated-dispatch test on the same notifier after an interruption. The first trace cases failed before the production changes and pass afterward. The core masks sensitive arguments using PHP's `SensitiveParameter`; it does not erase their values, sanitize the entire exception chain or control external implementation frames. PHP 8.4.24: 39 standalone contract cases passed, including the original 625 dispatch-outcome combinations; 28 PHP files passed lint.
+
+`php tests/report-model.php` exhaustively enumerates every nonempty partition of up to five routes into ordered groups and every assignment of six observable route symbols (accepted, rejected, unavailable, unknown, interrupted, skipped). The independent grammar generates valid traces; the verifier checks both admission and rejection, exact route and group projections and interruption identity. The extended mode (`--extended`) covers up to six routes. Counts are cross-checked against combinatorial formulas rather than derived from production behavior.
+
+| Bound | Valid reports | Rejected reports | Valid standalone groups | Rejected standalone groups |
+| --- | ---: | ---: | ---: | ---: |
+| 5 | 10,651 | 125,075 | 238 | 9,092 |
+| 6 | 67,923 | 1,560,795 | 492 | 55,494 |
+
+Both modes completed with no mismatches on PHP 8.4.24. Seven isolated syntax-valid fault injections were detected by the independent verifier: continuation after interruption, unattempted independent groups without interruption, skipped fallback after a definite negative, attempt after a skipped route, attempt after unknown acceptance, incorrect group projection and lost interruption identity. These are targeted checks, not an Infection MSI. The bounded model does not exhaust sequences of all 256 routes; actual provider behavior, PHPStan, PHPUnit, coverage and full mutation testing require their respective verification environments. The existing CI check now includes the five-route model.
