@@ -138,6 +138,91 @@ function boundaryCases(): array
             same([128, 128], array_map(static fn (DeliveryGroupResult $group): int => count($group->routes), $report->groups));
             throws(InvalidArgumentException::class, static fn () => new DeliveryReport('id', 'type', $recipient->id, ...$results));
         },
+        'concrete notification values retain their invariants across public writes and cloning' => static function (): void {
+            $notification = notification();
+            $recipient = recipient();
+            $primary = route('primary', 'mail');
+            $alternative = route('alternative', 'mail');
+            $group = new DeliveryGroup($primary, $alternative);
+            $plan = new DeliveryPlan($group);
+            $mail = new SpyChannel('mail', SubmissionResult::accepted('receipt'));
+            $n = notifier($plan, $mail);
+            $report = $n->send($notification, $recipient);
+            $delivery = $mail->sent[0];
+            $result = $report->routes[0];
+            $submission = $result->result ?? throw new LogicException('Expected an attempted route.');
+            $groupResult = $report->groups[0];
+
+            // Values of the correct PHP type, but changing them would invalidate
+            // identities, ordering, the submission classification or the report.
+            $writes = [
+                [$notification, 'id', ''],
+                [$notification, 'type', ''],
+                [$recipient, 'id', ''],
+                [$recipient, 'locale', 'bad locale'],
+                [$primary, 'id', ''],
+                [$primary, 'channel', 'sms'],
+                [$primary, 'message', $alternative->message],
+                [$group, 'routes', []],
+                [$plan, 'groups', []],
+                [$delivery, 'id', str_repeat('0', 64)],
+                [$delivery, 'notificationId', 'different'],
+                [$delivery, 'notificationType', 'different'],
+                [$delivery, 'recipient', new Recipient('different')],
+                [$delivery, 'route', $alternative],
+                [$submission, 'status', SubmissionStatus::Rejected],
+                [$submission, 'code', 'refused'],
+                [$submission, 'providerReference', ''],
+                [$result, 'groupIndex', 256],
+                [$result, 'routeId', 'different'],
+                [$result, 'channel', 'sms'],
+                [$result, 'deliveryId', str_repeat('0', 64)],
+                [$result, 'result', null],
+                [$result, 'interrupted', true],
+                [$groupResult, 'index', 1],
+                [$groupResult, 'routes', []],
+                [$groupResult, 'status', \Componenta\Notification\GroupStatus::Unknown],
+                [$report, 'notificationId', 'different'],
+                [$report, 'notificationType', 'different'],
+                [$report, 'recipientId', 'different'],
+                [$report, 'routes', []],
+                [$report, 'groups', []],
+                [$report, 'interruptedRouteId', 'primary'],
+            ];
+            $cloneWith = PHP_VERSION_ID >= 80500 ? require __DIR__ . '/fixtures/clone-with.php85' : null;
+            foreach ($writes as [$object, $property, $replacement]) {
+                $before = $object->{$property};
+                throws(\Error::class, static function () use ($object, $property, $replacement): void {
+                    $object->{$property} = $replacement;
+                });
+                same($before, $object->{$property});
+                throws(\Error::class, static function () use ($object, $property): void {
+                    unset($object->{$property});
+                });
+                same($before, $object->{$property});
+                if ($cloneWith !== null) {
+                    throws(\Error::class, static fn () => $cloneWith($object, $property, $replacement));
+                    same($before, $object->{$property});
+                }
+            }
+            throws(\Error::class, static function () use ($group, $primary): void { $group->routes[] = $primary; });
+            throws(\Error::class, static function () use ($plan, $group): void { $plan->groups[] = $group; });
+            throws(\Error::class, static function () use ($report, $result): void { $report->routes[1] = $result; });
+            throws(\Error::class, static function () use ($report): void { $alias =& $report->groups; });
+
+            // Ordinary clones preserve usable identities and the original graph.
+            $copy = $n->send(clone $notification, clone $recipient, clone $plan);
+            same([$primary, $alternative], $group->routes);
+            same([$group], $plan->groups);
+            same([$result, $report->routes[1]], $groupResult->routes);
+            same([$result, $report->routes[1]], $report->routes);
+            same($report->routes[0]->deliveryId, $copy->routes[0]->deliveryId);
+            same($report->routes[1]->deliveryId, $copy->routes[1]->deliveryId);
+            same(SubmissionStatus::Accepted, $copy->routes[0]->result?->status);
+            same(null, $copy->routes[1]->result);
+            same('receipt', $copy->routes[0]->result?->providerReference);
+            same(2, count($mail->sent));
+        },
         'computed property implementations substitute for stored notification and channel properties' => static function (): void {
             $notification = new class implements NotificationInterface {
                 public string $id { get => 'order-42'; }

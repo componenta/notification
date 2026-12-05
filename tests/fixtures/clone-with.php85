@@ -1,0 +1,7 @@
+<?php
+declare(strict_types=1);
+
+// Parsed only on PHP 8.5+, where clone with property overrides is available.
+return static function (object $source, string $property, mixed $replacement): object {
+    return clone($source, [$property => $replacement]);
+};
