@@ -54,14 +54,14 @@ function route(string $id, string $channel): Route
     return new Route($id, new FixtureMessage($channel));
 }
 
-function same(mixed $expected, mixed $actual): void
+function same(mixed $expected, mixed $actual, string $context = ''): void
 {
     if (class_exists(\PHPUnit\Framework\Assert::class)) {
-        \PHPUnit\Framework\Assert::assertSame($expected, $actual);
+        \PHPUnit\Framework\Assert::assertSame($expected, $actual, $context);
         return;
     }
     if ($expected !== $actual) {
-        throw new LogicException('Expected ' . var_export($expected, true) . '; got ' . var_export($actual, true));
+        throw new LogicException(($context === '' ? '' : $context . ': ') . 'Expected ' . var_export($expected, true) . '; got ' . var_export($actual, true));
     }
 }
 
@@ -95,6 +95,7 @@ function recipient(): Recipient
 function contractCases(): array
 {
     require_once __DIR__ . '/audit-cases.php';
+    require_once __DIR__ . '/boundary-cases.php';
     return [
         'accepted delivery preserves the route and provider reference' => static function (): void {
             $email = new SpyChannel('mail', SubmissionResult::accepted('receipt-7'));
@@ -488,5 +489,6 @@ function contractCases(): array
             same([SubmissionStatus::Accepted, null, SubmissionStatus::Accepted], array_map(static fn ($r) => $r->result?->status, $report->routes));
         },
         ...auditCases(),
+        ...boundaryCases(),
     ];
 }

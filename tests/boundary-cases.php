@@ -1,0 +1,143 @@
+<?php
+declare(strict_types=1);
+
+namespace Componenta\Notification\Tests;
+
+use Componenta\Notification\{BasicNotification, CallbackRouteResolver, ChannelInterface, ChannelMessageInterface, Delivery, DeliveryGroup, DeliveryPlan, DeliveryReport, NotificationInterface, Notifier, Recipient, Route, RouteResult, SubmissionResult, SubmissionStatus};
+use Closure;
+use InvalidArgumentException;
+use LogicException;
+
+/** @param Closure(string): mixed $construct */
+function acceptsToken(Closure $construct, string $token, bool $valid): void
+{
+    $admitted = true;
+    try {
+        $construct($token);
+    } catch (InvalidArgumentException) {
+        $admitted = false;
+    }
+    same($valid, $admitted, 'Token (hex): ' . bin2hex($token));
+}
+
+/** @return array<string, Closure(): void> */
+function boundaryCases(): array
+{
+    return [
+        'every byte of identifier and channel alphabets is checked in both positions' => static function (): void {
+            $letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
+            $lower = 'abcdefghijklmnopqrstuvwxyz';
+            $digits = '0123456789';
+            $identityFirst = $letters . $digits;
+            $identityRest = $identityFirst . '._:-';
+            $channelRest = $lower . $digits . '._-';
+            $identities = [
+                static fn (string $s) => new BasicNotification($s, 'type'),
+                static fn (string $s) => new BasicNotification('id', $s),
+                static fn (string $s) => new Recipient($s),
+                static fn (string $s) => route($s, 'mail'),
+            ];
+            $channels = [
+                static fn (string $s) => route('id', $s),
+                static fn (string $s) => new Notifier(new CallbackRouteResolver(static fn () => new DeliveryPlan()), new SpyChannel($s, SubmissionResult::accepted())),
+                static fn (string $s) => SubmissionResult::rejected($s),
+                static fn (string $s) => SubmissionResult::unavailable($s),
+                static fn (string $s) => SubmissionResult::unknown($s),
+            ];
+            for ($byte = 0; $byte <= 255; ++$byte) {
+                $c = chr($byte);
+                foreach ($identities as $construct) {
+                    acceptsToken($construct, $c . 'a', str_contains($identityFirst, $c));
+                    acceptsToken($construct, 'a' . $c, str_contains($identityRest, $c));
+                }
+                foreach ($channels as $construct) {
+                    acceptsToken($construct, $c . 'a', str_contains($lower, $c));
+                    acceptsToken($construct, 'a' . $c, str_contains($channelRest, $c));
+                }
+                acceptsToken(static fn (string $s) => new Recipient('id', $s), $c . 'a', str_contains($identityFirst, $c));
+                acceptsToken(static fn (string $s) => new Recipient('id', $s), 'a' . $c . 'b', str_contains($identityFirst . '-', $c));
+                acceptsToken(static fn (string $s) => new RouteResult(0, 'id', 'mail', $s, null), str_repeat('0', 63) . $c, str_contains('0123456789abcdef', $c));
+            }
+        },
+        'every public identity owner enforces the specified byte lengths' => static function (): void {
+            $recipient = new Recipient('recipient');
+            $route = route('route', 'mail');
+            $ids = [
+                static fn (string $s) => new BasicNotification($s, 'type'),
+                static fn (string $s) => new BasicNotification('id', $s),
+                static fn (string $s) => new Recipient($s),
+                static fn (string $s) => new Delivery($s, 'type', $recipient, $route),
+                static fn (string $s) => new Delivery('id', $s, $recipient, $route),
+                static fn (string $s) => new DeliveryReport($s, 'type', 'recipient'),
+                static fn (string $s) => new DeliveryReport('id', $s, 'recipient'),
+                static fn (string $s) => new DeliveryReport('id', 'type', $s),
+                static fn (string $s) => new Route($s, $route->message),
+                static fn (string $s) => new RouteResult(0, $s, 'mail', str_repeat('a', 64), null),
+            ];
+            foreach ([0, 1, 2, 127, 128, 129, 4096] as $length) {
+                foreach ($ids as $construct) {
+                    acceptsToken($construct, str_repeat('a', $length), $length >= 1 && $length <= 128);
+                }
+                acceptsToken(static fn (string $s) => new Recipient('id', $s), str_repeat('a', $length), $length >= 1 && $length <= 128);
+            }
+            foreach ([0, 1, 63, 64, 65, 4096] as $length) {
+                $s = str_repeat('a', $length);
+                foreach ([static fn (string $s) => route('id', $s), static fn (string $s) => SubmissionResult::unknown($s), static fn (string $s) => new RouteResult(0, 'id', $s, str_repeat('a', 64), null)] as $construct) {
+                    acceptsToken($construct, $s, $length >= 1 && $length <= 64);
+                }
+                acceptsToken(static fn (string $s) => new RouteResult(0, 'id', 'mail', $s, null), $s, $length === 64);
+            }
+            foreach ([0, 1, 1023, 1024, 1025, 4096] as $length) {
+                $reference = str_repeat("\x00", $length);
+                foreach ([static fn (string $s) => SubmissionResult::accepted($s), static fn (string $s) => SubmissionResult::unknown('timeout', $s)] as $construct) {
+                    if ($length >= 1 && $length <= 1024) {
+                        same($reference, $construct($reference)->providerReference);
+                    } else {
+                        throws(InvalidArgumentException::class, static fn () => $construct($reference));
+                    }
+                }
+            }
+        },
+        'custom notification identities are validated before routing or submission' => static function (): void {
+            $mail = new SpyChannel('mail', SubmissionResult::accepted());
+            $resolver = new CallbackRouteResolver(static fn () => throw new LogicException('Invalid identity reached routing.'));
+            $n = new Notifier($resolver, $mail);
+            foreach ([['', 'type'], ['id', ''], ['bad id', 'type'], ['id', "type\0"]] as [$id, $type]) {
+                $notification = new class($id, $type) implements NotificationInterface {
+                    public function __construct(public readonly string $id, public readonly string $type) {}
+                };
+                throws(InvalidArgumentException::class, static fn () => $n->send($notification, recipient()));
+                throws(InvalidArgumentException::class, static fn () => $n->send($notification, recipient(), new DeliveryPlan(new DeliveryGroup(route('a', 'mail')))));
+            }
+            same([], $mail->sent);
+        },
+        'computed property implementations substitute for stored notification and channel properties' => static function (): void {
+            $notification = new class implements NotificationInterface {
+                public string $id { get => 'order-42'; }
+                public string $type { get => 'order.created'; }
+            };
+            $message = new class implements ChannelMessageInterface {
+                public string $channel { get => 'mail'; }
+            };
+            $mail = new class implements ChannelInterface {
+                public string $name { get => 'mail'; }
+                /** @var list<Delivery> */
+                public array $sent = [];
+                public function supports(ChannelMessageInterface $message): bool { return $message->channel === 'mail'; }
+                public function send(Delivery $delivery): SubmissionResult
+                {
+                    $this->sent[] = $delivery;
+                    return SubmissionResult::accepted('receipt');
+                }
+            };
+            $plan = new DeliveryPlan(new DeliveryGroup(new Route('primary', $message)));
+            $notifier = new Notifier(new CallbackRouteResolver(static fn () => $plan), $mail);
+            $report = $notifier->send($notification, recipient());
+            same(1, count($mail->sent));
+            same($message, $mail->sent[0]->route->message);
+            same('1cdf5390e758c1d9523fab07b43efd9b2627540ab104720d1bd7d8d523770c02', $report->routes[0]->deliveryId);
+            same(SubmissionStatus::Accepted, $report->routes[0]->result?->status);
+            same('receipt', $report->routes[0]->result?->providerReference);
+        },
+    ];
+}
