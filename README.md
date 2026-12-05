@@ -39,7 +39,8 @@ Separate groups are independent submissions. Put alternative routes in the same 
 - `RouteResolverInterface` / `CallbackRouteResolver`: choose a personalized plan.
 - `ChannelMessageInterface`, `Route`, `DeliveryGroup`, `DeliveryPlan`: typed messages and immutable routing structure.
 - `ChannelInterface`: local compatibility check and one submission; `Delivery` carries correlation identity and route.
-- `SubmissionResult`, `SubmissionStatus`, `RouteResult`, `DeliveryReport`: acceptance, definitive rejection, definitive unavailability, unknown acceptance and unattempted routes.
+- `SubmissionResult`, `SubmissionStatus`, `RouteResult`: acceptance, definitive rejection, definitive unavailability, unknown acceptance and unattempted routes.
+- `DeliveryReport`, `DeliveryGroupResult`, `GroupStatus`: validated route and group outcomes; inspect `$report->groups` to distinguish accepted, unknown, exhausted and unattempted groups.
 - `NotifierInterface`, `Notifier`: synchronous orchestration. `DispatchException` exposes a partial report on unexpected channel failure.
 
 See [contract](docs/contract.md) for precise guarantees, limits and failure handling. Implement mail, queue, database and push adapters in their own packages. An accepted submission is not proof of actual delivery or reading. No automatic retries or exactly-once guarantee.

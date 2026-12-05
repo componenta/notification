@@ -13,3 +13,7 @@ The final standalone suite contains 19 named cases. All PHP files were linted lo
 - [Symfony Notifier 8.0](https://github.com/symfony/notifier/blob/8.0/Notifier.php): channel/recipient separation and policy selection; its void submission API does not expose a per-route report.
 - [Laravel Notifications 12.x](https://github.com/laravel/framework/blob/12.x/src/Illuminate/Notifications/NotificationSender.php): notification-specific routing, locale and per-channel queued dispatch. Componenta separates asynchronous transport from the synchronous core and does not change global locale.
 - Componenta [mail](https://github.com/componenta/mail), [queue](https://github.com/componenta/queue), [idempotency](https://github.com/componenta/idempotency), [scheduler](https://github.com/componenta/scheduler), [i18n](https://github.com/componenta/i18n): integrations remain independent.
+
+## Report integrity follow-up
+
+PHP 8.4.24: 25 standalone cases, zero failures, including a decision-table check of all 625 combinations of four channel outcomes (two groups of two alternatives; five outcomes per channel). The table checks route statuses, group outcomes, provider invocation counts and exception identity. Four new test-first slices exposed the missing group projection and the previously admitted invalid group sequences, route identifiers and report structures. Boundary tests exercise 256 and 257 report routes. All PHP files passed lint. No Composer, PHPStan, PHPUnit, coverage or mutation execution is claimed for this follow-up.

@@ -176,6 +176,123 @@ function contractCases(): array
             same('order.created', $report->notificationType);
             same([0, 0, 1], array_map(static fn ($r) => $r->groupIndex, $report->routes));
         },
+        'group outcomes distinguish acceptance uncertainty and exhausted alternatives' => static function (): void {
+            $mail = new SpyChannel('mail', SubmissionResult::accepted());
+            $sms = new SpyChannel('sms', SubmissionResult::unknown('timeout'));
+            $push = new SpyChannel('push', SubmissionResult::rejected('invalid'));
+            $app = new SpyChannel('app', SubmissionResult::unavailable('offline'));
+            $plan = new DeliveryPlan(
+                new DeliveryGroup(route('a', 'mail'), route('b', 'app')),
+                new DeliveryGroup(route('c', 'sms'), route('d', 'mail')),
+                new DeliveryGroup(route('e', 'push'), route('f', 'app')),
+            );
+            $report = notifier($plan, $mail, $sms, $push, $app)->send(notification(), recipient());
+            same(['accepted', 'unknown', 'exhausted'], array_map(static fn ($g) => $g->status->value, $report->groups));
+            same([0, 1, 2], array_map(static fn ($g) => $g->index, $report->groups));
+            same([$report->routes[2], $report->routes[3]], $report->groups[1]->routes);
+        },
+        'public group reports reject impossible attempt sequences' => static function (): void {
+            $make = static fn (int $group, string $id, ?SubmissionResult $result) => new \Componenta\Notification\RouteResult($group, $id, 'mail', str_repeat('a', 64), $result);
+            $accepted = $make(0, 'a', SubmissionResult::accepted());
+            $unknown = $make(0, 'a', SubmissionResult::unknown('timeout'));
+            $rejected = $make(0, 'a', SubmissionResult::rejected('invalid'));
+            $skipped = $make(0, 'a', null);
+            $later = $make(0, 'b', SubmissionResult::accepted());
+            foreach ([[$accepted, $later], [$unknown, $later], [$skipped, $later], [$rejected, $make(0, 'b', null)], [$accepted, $make(1, 'b', null)], [$accepted, $make(0, 'a', null)]] as [$first, $second]) {
+                throws(InvalidArgumentException::class, static fn () => new \Componenta\Notification\DeliveryGroupResult($first, $second));
+            }
+        },
+        'public route results reject malformed identifiers' => static function (): void {
+            $make = static fn (int $group, string $id, string $channel, string $deliveryId) => new \Componenta\Notification\RouteResult($group, $id, $channel, $deliveryId, null);
+            foreach ([[-1, 'a', 'mail', str_repeat('a', 64)], [256, 'a', 'mail', str_repeat('a', 64)], [0, '', 'mail', str_repeat('a', 64)], [0, 'a', 'Mail', str_repeat('a', 64)], [0, 'a', 'mail', str_repeat('A', 64)], [0, 'a', 'mail', 'invalid']] as $args) {
+                throws(InvalidArgumentException::class, static fn () => $make(...$args));
+            }
+        },
+        'reports reject wrong identity and noncontiguous or inconsistent groups' => static function (): void {
+            $make = static function (int $group, string $id, ?SubmissionResult $result): \Componenta\Notification\RouteResult {
+                $delivery = new Delivery('order-42', 'order.created', recipient(), route($id, 'mail'));
+                return new \Componenta\Notification\RouteResult($group, $id, 'mail', $delivery->id, $result);
+            };
+            $report = static fn (...$routes) => new \Componenta\Notification\DeliveryReport('order-42', 'order.created', 'tenant:1:user:7', ...$routes);
+            $accepted = $make(0, 'a', SubmissionResult::accepted());
+            $unknown = $make(0, 'b', SubmissionResult::unknown('timeout'));
+            $skipped = $make(1, 'c', null);
+            foreach ([[$make(1, 'a', SubmissionResult::accepted())], [$accepted, $make(2, 'b', SubmissionResult::accepted())], [$accepted, $make(1, 'a', SubmissionResult::accepted())], [$accepted, $skipped], [$unknown, $skipped, $make(2, 'd', SubmissionResult::accepted())], [$unknown, $make(1, 'e', SubmissionResult::accepted()), $make(2, 'f', null)], [new \Componenta\Notification\RouteResult(0, 'a', 'mail', str_repeat('0', 64), SubmissionResult::accepted())]] as $routes) {
+                throws(InvalidArgumentException::class, static fn () => $report(...$routes));
+            }
+            throws(InvalidArgumentException::class, static fn () => new \Componenta\Notification\DeliveryReport('', 'type', 'recipient'));
+            same(['unknown', 'not_attempted'], array_map(static fn ($g) => $g->status->value, $report($unknown, $skipped)->groups));
+        },
+        'reports enforce the same route bound as plans' => static function (): void {
+            $routes = [];
+            for ($i = 0; $i < 257; ++$i) {
+                $delivery = new Delivery('order-42', 'order.created', recipient(), route('r' . $i, 'mail'));
+                $routes[] = new \Componenta\Notification\RouteResult(0, $delivery->route->id, 'mail', $delivery->id, SubmissionResult::rejected('invalid'));
+            }
+            $make = static fn (...$routes) => new \Componenta\Notification\DeliveryReport('order-42', 'order.created', 'tenant:1:user:7', ...$routes);
+            $report = $make(...array_slice($routes, 0, 256));
+            same(256, count($report->routes));
+            same('exhausted', $report->groups[0]->status->value);
+            throws(InvalidArgumentException::class, static fn () => $make(...$routes));
+        },
+        'all two-group outcome combinations preserve the dispatch contract' => static function (): void {
+            $outcomes = [
+                'a' => SubmissionResult::accepted(),
+                'r' => SubmissionResult::rejected('invalid'),
+                'v' => SubmissionResult::unavailable('offline'),
+                'u' => SubmissionResult::unknown('timeout'),
+                'x' => new RuntimeException('provider exception'),
+            ];
+            // Rows: attempted route statuses, group status, failing offset (if any).
+            $table = [
+                'a' => ['*' => [['accepted', null], 'accepted', null]],
+                'u' => ['*' => [['unknown', null], 'unknown', null]],
+                'x' => ['*' => [['unknown', null], 'unknown', 0]],
+                'r' => [
+                    'a' => [['rejected', 'accepted'], 'accepted', null],
+                    'r' => [['rejected', 'rejected'], 'exhausted', null],
+                    'v' => [['rejected', 'unavailable'], 'exhausted', null],
+                    'u' => [['rejected', 'unknown'], 'unknown', null],
+                    'x' => [['rejected', 'unknown'], 'unknown', 1],
+                ],
+                'v' => [
+                    'a' => [['unavailable', 'accepted'], 'accepted', null],
+                    'r' => [['unavailable', 'rejected'], 'exhausted', null],
+                    'v' => [['unavailable', 'unavailable'], 'exhausted', null],
+                    'u' => [['unavailable', 'unknown'], 'unknown', null],
+                    'x' => [['unavailable', 'unknown'], 'unknown', 1],
+                ],
+            ];
+            foreach ($outcomes as $a => $first) {
+                foreach ($outcomes as $b => $second) {
+                    foreach ($outcomes as $c => $third) {
+                        foreach ($outcomes as $d => $fourth) {
+                            $left = $table[$a][$b] ?? $table[$a]['*'];
+                            $right = $left[2] !== null ? [[null, null], 'not_attempted', null] : ($table[$c][$d] ?? $table[$c]['*']);
+                            $failure = $left[2] ?? ($right[2] !== null ? 2 + $right[2] : null);
+                            $channels = [new SpyChannel('a', $first), new SpyChannel('b', $second), new SpyChannel('c', $third), new SpyChannel('d', $fourth)];
+                            $plan = new DeliveryPlan(new DeliveryGroup(route('a', 'a'), route('b', 'b')), new DeliveryGroup(route('c', 'c'), route('d', 'd')));
+                            $notifier = notifier($plan, ...$channels);
+                            if ($failure === null) {
+                                $report = $notifier->send(notification(), recipient());
+                            } else {
+                                $e = throws(DispatchException::class, static fn () => $notifier->send(notification(), recipient()));
+                                if (!$e instanceof DispatchException) { throw new LogicException('Wrong exception type.'); }
+                                same(['a', 'b', 'c', 'd'][$failure], $e->failedRouteId);
+                                same([$first, $second, $third, $fourth][$failure], $e->getPrevious());
+                                $report = $e->partialReport;
+                            }
+                            $expected = [...$left[0], ...$right[0]];
+                            same($expected, array_map(static fn ($r) => $r->result?->status->value, $report->routes));
+                            same([$left[1], $right[1]], array_map(static fn ($g) => $g->status->value, $report->groups));
+                            foreach ($channels as $i => $channel) {
+                                same($expected[$i] === null ? 0 : 1, count($channel->sent));
+                            }
+                        }
+                    }
+                }
+            }
+        },
         'routing is bounded at 256 routes' => static function (): void {
             $routes = [];
             for ($i = 0; $i < 257; ++$i) {

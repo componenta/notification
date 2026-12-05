@@ -19,4 +19,9 @@ final class Identifier
             throw new \InvalidArgumentException('Invalid channel name.');
         }
     }
+
+    public static function delivery(string $type, string $notificationId, string $recipientId, string $routeId, string $channel): string
+    {
+        return hash('sha256', "componenta.notification.v1\0" . $type . "\0" . $notificationId . "\0" . $recipientId . "\0" . $routeId . "\0" . $channel);
+    }
 }

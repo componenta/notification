@@ -15,6 +15,6 @@ final readonly class Delivery
     ) {
         Identifier::validate($notificationId);
         Identifier::validate($notificationType);
-        $this->id = hash('sha256', "componenta.notification.v1\0" . $notificationType . "\0" . $notificationId . "\0" . $recipient->id . "\0" . $route->id . "\0" . $route->channel);
+        $this->id = Identifier::delivery($notificationType, $notificationId, $recipient->id, $route->id, $route->channel);
     }
 }

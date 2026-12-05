@@ -30,6 +30,21 @@ Plans, routes, reports and concrete value objects have readonly stored propertie
 
 Unexpected `Throwable` from `ChannelInterface::send()` aborts the entire operation, preserves the cause in `DispatchException`, marks the current route `Unknown` with `channel_exception`, retains prior results and leaves later routes unattempted. This is a conservative classification, not a reason to suppress programming failures. No rollback of an accepted external effect. The exception message is generic; do not expose its previous exception to clients or log sensitive data without redaction.
 
+## Group outcomes and report integrity
+
+`DeliveryReport::$routes` is the ordered flat list; `DeliveryReport::$groups` contains one `DeliveryGroupResult` per group in the same order. Each group exposes its zero-based `index`, original `routes` (the same immutable result objects) and `status`:
+
+| Group status | Meaning |
+| --- | --- |
+| Accepted | One attempted alternative was accepted; later alternatives were not attempted. |
+| Unknown | One attempted alternative has an uncertain outcome; later alternatives were not attempted. |
+| Exhausted | Every alternative was attempted and definitively did not accept the message. |
+| NotAttempted | No alternative in the group was attempted because dispatch was interrupted. |
+
+An empty plan produces empty route and group lists. Independent groups may continue after an expected `Unknown`; only an interruption leaves trailing `NotAttempted` groups. An overall success Boolean is deliberately omitted: the application decides whether its required groups succeeded.
+
+The public report constructors reject invalid identifiers, inconsistent delivery hashes, duplicate route IDs, non-contiguous group indices, and impossible attempt sequences with `InvalidArgumentException`. Reports are limited to 256 routes. Within a group, definite non-acceptance requires the next planned alternative to be attempted, unless there is no alternative; an accepted or unknown outcome terminates attempts. Entirely unattempted groups may appear only as a trailing suffix immediately after an unknown group. These structural checks do not prove that provider effects occurred or that the caller supplied the complete original plan.
+
 ## Acceptance cases
 
 The shared executable contract suite verifies success and references, deterministic identity, independent groups, fallback gating, rejection before effects, duplicate identities, bounded plans, unexpected failures, resolver errors and explicit overrides, empty plans, validation, and named variadic ordering. Spies are limited to the external channel boundary. Real provider behavior requires each adapter's conformance and integration suite.

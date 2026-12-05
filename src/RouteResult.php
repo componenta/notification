@@ -11,5 +11,14 @@ final readonly class RouteResult
         public string $channel,
         public string $deliveryId,
         public ?SubmissionResult $result,
-    ) {}
+    ) {
+        if ($groupIndex < 0 || $groupIndex >= DeliveryPlan::MAX_ROUTES) {
+            throw new \InvalidArgumentException('Invalid delivery group index.');
+        }
+        Identifier::validate($routeId);
+        Identifier::channel($channel);
+        if (preg_match('/\A[a-f0-9]{64}\z/D', $deliveryId) !== 1) {
+            throw new \InvalidArgumentException('Invalid delivery identifier.');
+        }
+    }
 }
