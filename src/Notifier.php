@@ -30,35 +30,41 @@ final readonly class Notifier implements NotifierInterface
         Identifier::validate($type);
         $plan ??= $this->resolver->resolve($notification, $recipient);
         $prepared = [];
-        $results = [];
         foreach ($plan->groups as $groupIndex => $group) {
-            $deliveries = [];
             foreach ($group->routes as $route) {
                 $channel = $this->channels[$route->channel] ?? throw new \InvalidArgumentException('Channel is not registered.');
                 if ($channel->name !== $route->channel || $route->message->channel !== $route->channel || !$channel->supports($route->message)) {
                     throw new \InvalidArgumentException('Channel does not support the planned message.');
                 }
-                $delivery = new Delivery($id, $type, $recipient, $route);
-                $index = count($results);
-                $results[] = new RouteResult($groupIndex, $route->id, $route->channel, $delivery->id, null);
-                $deliveries[] = [$channel, $delivery, $index];
+                $prepared[] = [$groupIndex, $channel, new Delivery($id, $type, $recipient, $route)];
             }
-            $prepared[] = $deliveries;
         }
-        foreach ($prepared as $groupIndex => $group) {
-            foreach ($group as [$channel, $delivery, $index]) {
+
+        $results = [];
+        $terminalGroup = null;
+        $failure = null;
+        foreach ($prepared as [$groupIndex, $channel, $delivery]) {
+            $submission = null;
+            $interrupted = false;
+            if ($failure === null && $terminalGroup !== $groupIndex) {
                 try {
                     $submission = $channel->send($delivery);
-                } catch (\Throwable $failure) {
-                    $results[$index] = new RouteResult($groupIndex, $delivery->route->id, $delivery->route->channel, $delivery->id, SubmissionResult::unknown('channel_exception'), interrupted: true);
-                    throw new DispatchException($delivery->route->id, new DeliveryReport($id, $type, $recipient->id, ...$results), $failure);
+                } catch (\Throwable $cause) {
+                    $failure = [$delivery->route->id, $cause];
+                    $submission = SubmissionResult::unknown('channel_exception');
+                    $interrupted = true;
                 }
-                $results[$index] = new RouteResult($groupIndex, $delivery->route->id, $delivery->route->channel, $delivery->id, $submission);
                 if ($submission->status === SubmissionStatus::Accepted || $submission->status === SubmissionStatus::Unknown) {
-                    break;
+                    $terminalGroup = $groupIndex;
                 }
             }
+            $results[] = new RouteResult($groupIndex, $delivery->route->id, $delivery->route->channel, $delivery->id, $submission, $interrupted);
         }
-        return new DeliveryReport($id, $type, $recipient->id, ...$results);
+
+        $report = new DeliveryReport($id, $type, $recipient->id, ...$results);
+        if ($failure !== null) {
+            throw new DispatchException($failure[0], $report, $failure[1]);
+        }
+        return $report;
     }
 }

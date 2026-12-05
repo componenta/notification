@@ -14,4 +14,4 @@
 
 Конкретные email, SMS, Push, Telegram, database и queue-адаптеры следует реализовывать отдельно. Настройки получателей, разрешения, шаблоны, историю, сроки, отложенную отправку, retry и reconciliation контролируют приложение и отдельные интеграции.
 
-Проверки: `php tests/run.php`, `composer check`, `composer coverage`, `composer mutate`. Фактически выполненные проверки описаны в [отчёте](docs/verification.md).
+Проверки: `php tests/run.php`, `composer check`, `composer coverage`, `composer mutate`. CPU/аллокации ядра без сетевого I/O: `php benchmarks/run.php 256 accepted`. Фактически выполненные проверки описаны в [отчёте](docs/verification.md).

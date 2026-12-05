@@ -53,6 +53,7 @@ composer install
 composer check
 composer coverage
 composer mutate
+php benchmarks/run.php 256 accepted
 ```
 
 The standalone runner and PHPUnit exercise the same contract cases. PHPStan checks production code at maximum level; mutation command targets 90% MSI and 90% covered MSI. These are quality gates, not measured scores. See [verification](docs/verification.md) for actual local evidence and source references.
