@@ -1,0 +1,39 @@
+# Observable contract
+
+## Scope and owners
+
+The caller submits one logical notification for one recipient. The application owns authorization, preference and consent decisions, localization, destination lookup, message content and the policy that chooses routes. `RouteResolverInterface` is that boundary; it may consult storage but must not submit messages. An explicit `DeliveryPlan` is a trusted caller override. Do not construct it from untrusted input without authorization.
+
+The notifier owns preflight, ordered attempts, fallback and reports. The channel owns validation of its typed message, transport deadlines, provider protocol and classification of actual submission outcomes. It must not treat a timeout after transmission as definite non-acceptance. The core owns no durable store, retry loop, queue, scheduling, receipt or read tracking. Applications should use Componenta queue, idempotency, scheduler, i18n and mail in separate integrations.
+
+## Identity and ownership
+
+Notification id/type, recipient id and route id are case-sensitive ASCII tokens: 1–128 bytes, starting with an alphanumeric character, followed by alphanumerics, dot, underscore, colon or hyphen. Channel names and diagnostic codes are case-sensitive lowercase ASCII tokens, 1–64 bytes, starting with a letter, followed by lowercase alphanumerics, dot, underscore or hyphen. Locale is an optional hyphen-separated ASCII alphanumeric token, up to 128 bytes; it is not a full BCP 47 validator.
+
+IDs must be stable and scoped by the caller (including tenant where relevant). The delivery ID is lowercase SHA-256 of the NUL-delimited tuple `componenta.notification.v1`, notification type, notification id, recipient id, route id, channel name. It is a correlation key, not deduplication or an authorization credential. Reusing the same key with changed content is the caller's error; the core does not fingerprint payloads. Treat provider references as potentially sensitive opaque values (1–1024 bytes).
+
+Plans, routes, reports and concrete value objects have readonly stored properties. A custom notification or channel message must expose stable values and a stable message snapshot throughout the call. A get-only interface property alone does not enforce immutability. Channel names must stay stable after registration. Channels must not mutate supplied messages or recipients. No PHP serialization format is promised; do not deserialize untrusted data into these objects.
+
+## Preflight and ordering
+
+- A plan is an ordered list of independent groups; each group is a nonempty ordered list of alternatives. One route id may appear only once across the entire plan. Up to 256 total routes are accepted; an empty plan means no delivery was selected. Multiple routes may share a channel name (e.g. several destinations).
+- The registry rejects duplicate names. Before the first external submission, the notifier checks all registered names, including fallback routes, and calls the side-effect-free local `supports()` check. Invalid identity, duplicate routes, unknown channels and incompatible messages are rejected before submission. A routing or preflight exception propagates with no submissions.
+- Each selected route is invoked at most once per call. After `Accepted` or `Unknown`, no more alternatives in that group are attempted. After `Rejected` or `Unavailable` the next alternative is attempted if present. Independent groups proceed in order, even after an expected `Unknown`. No implicit retries or implicit fallback channels.
+- A result contains every planned route in original order, zero-based group index, route ID, channel name, delivery ID and optional submission result. A null result means not attempted; it is not success, rejection or an unknown attempt. A report contains the notification and recipient identity but does not retain message payloads or destinations.
+
+| Status | Channel guarantee | Next alternative |
+| --- | --- | --- |
+| Accepted | Provider confirmed acceptance at its submission boundary; no claim of recipient delivery or reading | No |
+| Rejected | Provider definitively did not accept; permanent failure for the submitted request | Yes |
+| Unavailable | Definitively not accepted; dependency temporarily unavailable | Yes |
+| Unknown | May have been accepted; reconcile before retry or fallback | No |
+
+Unexpected `Throwable` from `ChannelInterface::send()` aborts the entire operation, preserves the cause in `DispatchException`, marks the current route `Unknown` with `channel_exception`, retains prior results and leaves later routes unattempted. This is a conservative classification, not a reason to suppress programming failures. No rollback of an accepted external effect. The exception message is generic; do not expose its previous exception to clients or log sensitive data without redaction.
+
+## Acceptance cases
+
+The shared executable contract suite verifies success and references, deterministic identity, independent groups, fallback gating, rejection before effects, duplicate identities, bounded plans, unexpected failures, resolver errors and explicit overrides, empty plans, validation, and named variadic ordering. Spies are limited to the external channel boundary. Real provider behavior requires each adapter's conformance and integration suite.
+
+## Exclusions
+
+No claim of exactly-once delivery, transactional dispatch, delivery/read status, guaranteed deadlines or retry safety across calls. A process may terminate after sending and before reporting. Persist operation state externally and reconcile uncertain results. Batch processing is explicit application iteration over recipients; do not share personalized plans across recipients. No framework service locator, container, global locale, concrete transport or runtime dependency beyond PHP 8.4+.

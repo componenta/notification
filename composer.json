@@ -1,0 +1,25 @@
+{
+    "name": "componenta/notification",
+    "description": "Transport-independent notification routing and explicit submission outcomes.",
+    "type": "library",
+    "license": "MIT",
+    "require": {"php": "^8.4"},
+    "require-dev": {
+        "infection/infection": "^0.35.14",
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^12.0"
+    },
+    "autoload": {"psr-4": {"Componenta\\Notification\\": "src/"}},
+    "autoload-dev": {"psr-4": {"Componenta\\Notification\\Tests\\": "tests/"}},
+    "scripts": {
+        "test": "@php vendor/bin/phpunit",
+        "test:standalone": "@php tests/run.php",
+        "analyse": "@php vendor/bin/phpstan analyse --no-progress",
+        "coverage": "@php vendor/bin/phpunit --coverage-text --coverage-clover=coverage.xml",
+        "mutate": "@php vendor/bin/infection --threads=2 --min-msi=90 --min-covered-msi=90 --no-interaction",
+        "check": ["@test:standalone", "@test", "@analyse"]
+    },
+    "config": {"sort-packages": true, "allow-plugins": {"infection/extension-installer": false}},
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}
