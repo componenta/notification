@@ -16,10 +16,11 @@
         "test:standalone": "@php tests/run.php",
         "test:model": "@php tests/report-model.php",
         "test:dispatch-model": "@php tests/dispatch-model.php",
+        "test:channel-model": "@php tests/channel-model.php",
         "analyse": "@php vendor/bin/phpstan analyse --no-progress",
         "coverage": "@php vendor/bin/phpunit --coverage-text --coverage-clover=coverage.xml",
         "mutate": "@php vendor/bin/infection --threads=2 --min-msi=90 --min-covered-msi=90 --no-interaction",
-        "check": ["@test:standalone", "@test:model", "@test:dispatch-model", "@test", "@analyse"]
+        "check": ["@test:standalone", "@test:model", "@test:dispatch-model", "@test:channel-model", "@test", "@analyse"]
     },
     "config": {"sort-packages": true, "allow-plugins": {"infection/extension-installer": false}},
     "minimum-stability": "stable",

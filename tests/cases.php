@@ -423,6 +423,48 @@ function contractCases(): array
             same($failure, throws(RuntimeException::class, static fn () => $n->send(notification(), recipient())));
             same([], $mail->sent);
         },
+        'a resolver returning the wrong type fails before channel submission' => static function (): void {
+            $mail = new SpyChannel('mail', SubmissionResult::accepted());
+            // Deliberately violate the extension return contract; PHP checks the
+            // result at the CallbackRouteResolver boundary before preflight.
+            $resolver = new \Componenta\Notification\CallbackRouteResolver(static fn () => null);
+            $n = new Notifier($resolver, $mail);
+            throws(\TypeError::class, static fn () => $n->send(notification(), recipient()));
+            same([], $mail->sent);
+        },
+        'an invalid channel return after an effect preserves prior acceptance and stops dispatch' => static function (): void {
+            $mail = new SpyChannel('mail', SubmissionResult::accepted('receipt'));
+            $invalid = new class implements ChannelInterface {
+                public string $name = 'invalid';
+                public int $calls = 0;
+                public function supports(ChannelMessageInterface $message): bool { return true; }
+                public function send(Delivery $delivery): SubmissionResult
+                {
+                    ++$this->calls;
+                    // A provider effect may already have occurred when PHP
+                    // rejects the return value at this boundary.
+                    return null;
+                }
+            };
+            $later = new SpyChannel('sms', SubmissionResult::accepted());
+            $plan = new DeliveryPlan(
+                new DeliveryGroup(route('first', 'mail')),
+                new DeliveryGroup(route('bad', 'invalid'), route('fallback', 'sms')),
+                new DeliveryGroup(route('later', 'sms')),
+            );
+            $n = notifier($plan, $mail, $invalid, $later);
+            $error = throws(DispatchException::class, static fn () => $n->send(notification(), recipient()));
+            if (!$error instanceof DispatchException) { throw new LogicException('Wrong exception type.'); }
+            same(true, $error->getPrevious() instanceof \TypeError);
+            same('bad', $error->failedRouteId);
+            same(1, count($mail->sent));
+            same(1, $invalid->calls);
+            same([], $later->sent);
+            same(['accepted', 'unknown', null, null], array_map(static fn ($r) => $r->result?->status->value, $error->partialReport->routes));
+            same('receipt', $error->partialReport->routes[0]->result?->providerReference);
+            same('channel_exception', $error->partialReport->routes[1]->result?->code);
+            same(true, $error->partialReport->routes[1]->interrupted);
+        },
         'a preflight exception never submits an earlier group' => static function (): void {
             $mail = new SpyChannel('mail', SubmissionResult::accepted());
             $failure = new RuntimeException('preflight failed');
