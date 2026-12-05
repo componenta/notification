@@ -11,7 +11,7 @@ final readonly class DeliveryGroupResult
     /** @var non-empty-list<RouteResult> */
     public array $routes;
 
-    public function __construct(RouteResult $first, RouteResult ...$alternatives)
+    public function __construct(#[\SensitiveParameter] RouteResult $first, #[\SensitiveParameter] RouteResult ...$alternatives)
     {
         if (count($alternatives) >= DeliveryPlan::MAX_ROUTES) {
             throw new \InvalidArgumentException('Group report exceeds the route limit.');

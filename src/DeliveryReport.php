@@ -13,7 +13,7 @@ final readonly class DeliveryReport
 
     public ?string $interruptedRouteId;
 
-    public function __construct(public string $notificationId, public string $notificationType, public string $recipientId, RouteResult ...$routes)
+    public function __construct(public string $notificationId, public string $notificationType, public string $recipientId, #[\SensitiveParameter] RouteResult ...$routes)
     {
         Identifier::validate($notificationId);
         Identifier::validate($notificationType);

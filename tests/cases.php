@@ -94,6 +94,7 @@ function recipient(): Recipient
 /** @return array<string, Closure(): void> */
 function contractCases(): array
 {
+    require_once __DIR__ . '/audit-cases.php';
     return [
         'accepted delivery preserves the route and provider reference' => static function (): void {
             $email = new SpyChannel('mail', SubmissionResult::accepted('receipt-7'));
@@ -486,5 +487,6 @@ function contractCases(): array
             same([0, 1, 2], array_keys($report->routes));
             same([SubmissionStatus::Accepted, null, SubmissionStatus::Accepted], array_map(static fn ($r) => $r->result?->status, $report->routes));
         },
+        ...auditCases(),
     ];
 }

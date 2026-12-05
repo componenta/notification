@@ -7,9 +7,9 @@ interface ChannelInterface
 {
     public string $name { get; }
 
-    /** Local compatibility check; must not submit or mutate the message. */
+    /** Local compatibility check; must not submit or mutate the message. Mark sensitive arguments in implementations. */
     public function supports(ChannelMessageInterface $message): bool;
 
-    /** Submit once; classify expected provider failures as results. */
+    /** Submit once; classify expected provider failures as results. Mark sensitive arguments in implementations. */
     public function send(Delivery $delivery): SubmissionResult;
 }

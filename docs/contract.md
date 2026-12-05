@@ -30,6 +30,8 @@ Plans, routes, reports and concrete value objects have readonly stored propertie
 
 Unexpected `Throwable` from `ChannelInterface::send()` aborts the entire operation, preserves the cause in `DispatchException`, marks the current route `Unknown` with `channel_exception` and `interrupted: true`, retains prior results and leaves later routes unattempted. This is a conservative classification, not a reason to suppress programming failures. No rollback of an accepted external effect. The exception message is generic; do not expose its previous exception to clients or log sensitive data without redaction.
 
+Core methods and constructors mark message-bearing objects, recipient objects, provider references, configuration and report arguments with PHP `SensitiveParameter`. With `zend.exception_ignore_args=0`, ordinary traces of these core frames expose `SensitiveParameterValue` wrappers instead of raw arguments. This is diagnostic hardening, not a secrecy or memory-erasure guarantee: wrappers retain the original value, scalar identifiers and diagnostic codes can remain visible, and the original exception is deliberately preserved. Custom resolvers and channel implementations must mark sensitive parameters on their own concrete methods; PHP does not inherit this attribute from interface parameters. Sanitize all explicit report/log output and exception chains, and keep `zend.exception_ignore_args=1` in production.
+
 ## Group outcomes and report integrity
 
 `DeliveryReport::$routes` is the ordered flat list; `DeliveryReport::$groups` contains one `DeliveryGroupResult` per group in the same order. Each group exposes its zero-based `index`, original `routes` (the same immutable result objects) and `status`:

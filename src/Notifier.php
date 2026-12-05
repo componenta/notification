@@ -8,7 +8,10 @@ final readonly class Notifier implements NotifierInterface
     /** @var array<string, ChannelInterface> */
     private array $channels;
 
-    public function __construct(private RouteResolverInterface $resolver, ChannelInterface ...$channels)
+    public function __construct(
+        #[\SensitiveParameter] private RouteResolverInterface $resolver,
+        #[\SensitiveParameter] ChannelInterface ...$channels,
+    )
     {
         $registry = [];
         foreach ($channels as $channel) {
@@ -22,7 +25,11 @@ final readonly class Notifier implements NotifierInterface
         $this->channels = $registry;
     }
 
-    public function send(NotificationInterface $notification, Recipient $recipient, ?DeliveryPlan $plan = null): DeliveryReport
+    public function send(
+        #[\SensitiveParameter] NotificationInterface $notification,
+        #[\SensitiveParameter] Recipient $recipient,
+        #[\SensitiveParameter] ?DeliveryPlan $plan = null,
+    ): DeliveryReport
     {
         $id = $notification->id;
         $type = $notification->type;

@@ -10,7 +10,7 @@ final readonly class RouteResult
         public string $routeId,
         public string $channel,
         public string $deliveryId,
-        public ?SubmissionResult $result,
+        #[\SensitiveParameter] public ?SubmissionResult $result,
         public bool $interrupted = false,
     ) {
         if ($interrupted && $result?->status !== SubmissionStatus::Unknown) {

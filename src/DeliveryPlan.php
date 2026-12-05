@@ -10,7 +10,7 @@ final readonly class DeliveryPlan
     /** @var list<DeliveryGroup> */
     public array $groups;
 
-    public function __construct(DeliveryGroup ...$groups)
+    public function __construct(#[\SensitiveParameter] DeliveryGroup ...$groups)
     {
         $seen = [];
         foreach ($groups as $group) {

@@ -10,8 +10,8 @@ final readonly class Delivery
     public function __construct(
         public string $notificationId,
         public string $notificationType,
-        public Recipient $recipient,
-        public Route $route,
+        #[\SensitiveParameter] public Recipient $recipient,
+        #[\SensitiveParameter] public Route $route,
     ) {
         Identifier::validate($notificationId);
         Identifier::validate($notificationType);
