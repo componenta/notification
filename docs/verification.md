@@ -17,3 +17,9 @@ The final standalone suite contains 19 named cases. All PHP files were linted lo
 ## Report integrity follow-up
 
 PHP 8.4.24: 25 standalone cases, zero failures, including a decision-table check of all 625 combinations of four channel outcomes (two groups of two alternatives; five outcomes per channel). The table checks route statuses, group outcomes, provider invocation counts and exception identity. Four new test-first slices exposed the missing group projection and the previously admitted invalid group sequences, route identifiers and report structures. Boundary tests exercise 256 and 257 report routes. All PHP files passed lint. No Composer, PHPStan, PHPUnit, coverage or mutation execution is claimed for this follow-up.
+
+## Interruption and boundary audit
+
+The previous GitHub Actions push run (47514530024, commit d41cba2) succeeded on PHP 8.4 and 8.5, including Composer validation, PHPUnit, PHPStan and coverage. PHP 8.5: 25 tests, 4757 assertions, 99.26% line coverage (134/135). Its manual mutation job was skipped.
+
+This revision: PHP 8.4.24, 33 standalone cases and zero failures, including the 625-case decision table with explicit interruption identity assertions. Test-first regressions distinguish ordinary uncertainty from interruption, require matching dispatch-exception identity and enforce standalone group bounds. Boundary cases exercise preflight failures, mutable extension identifiers, unexpected `Error`, locale and opaque provider-reference limits. Local Composer tools are unavailable; CI is a separate verification step.

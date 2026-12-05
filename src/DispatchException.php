@@ -10,6 +10,9 @@ final class DispatchException extends \RuntimeException
         public readonly DeliveryReport $partialReport,
         \Throwable $previous,
     ) {
+        if ($partialReport->interruptedRouteId !== $failedRouteId) {
+            throw new \InvalidArgumentException('Dispatch failure does not match the interrupted report route.');
+        }
         parent::__construct('Notification dispatch stopped after an unexpected channel failure.', 0, $previous);
     }
 }

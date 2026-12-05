@@ -221,7 +221,56 @@ function contractCases(): array
                 throws(InvalidArgumentException::class, static fn () => $report(...$routes));
             }
             throws(InvalidArgumentException::class, static fn () => new \Componenta\Notification\DeliveryReport('', 'type', 'recipient'));
-            same(['unknown', 'not_attempted'], array_map(static fn ($g) => $g->status->value, $report($unknown, $skipped)->groups));
+            same(['unknown', 'not_attempted'], array_map(static fn ($g) => $g->status->value, $report(new \Componenta\Notification\RouteResult(0, 'b', 'mail', $unknown->deliveryId, SubmissionResult::unknown('channel_exception'), interrupted: true), $skipped)->groups));
+        },
+        'ordinary uncertainty cannot justify an interrupted report' => static function (): void {
+            $a = new Delivery('order-42', 'order.created', recipient(), route('a', 'mail'));
+            $b = new Delivery('order-42', 'order.created', recipient(), route('b', 'mail'));
+            $unknown = new \Componenta\Notification\RouteResult(0, 'a', 'mail', $a->id, SubmissionResult::unknown('channel_exception'));
+            $skipped = new \Componenta\Notification\RouteResult(1, 'b', 'mail', $b->id, null);
+            throws(InvalidArgumentException::class, static fn () => new \Componenta\Notification\DeliveryReport('order-42', 'order.created', recipient()->id, $unknown, $skipped));
+        },
+        'a dispatch exception identifies the explicitly interrupted route' => static function (): void {
+            $delivery = new Delivery('order-42', 'order.created', recipient(), route('a', 'mail'));
+            $cause = new RuntimeException('external detail');
+            $result = new \Componenta\Notification\RouteResult(0, 'a', 'mail', $delivery->id, SubmissionResult::unknown('channel_exception'));
+            $completed = new \Componenta\Notification\DeliveryReport('order-42', 'order.created', recipient()->id, $result);
+            throws(InvalidArgumentException::class, static fn () => new DispatchException('a', $completed, $cause));
+            $interrupted = new \Componenta\Notification\RouteResult(0, 'a', 'mail', $delivery->id, SubmissionResult::unknown('channel_exception'), interrupted: true);
+            $report = new \Componenta\Notification\DeliveryReport('order-42', 'order.created', recipient()->id, $interrupted);
+            throws(InvalidArgumentException::class, static fn () => new DispatchException('b', $report, $cause));
+            $exception = new DispatchException('a', $report, $cause);
+            same($report, $exception->partialReport);
+            same($cause, $exception->getPrevious());
+        },
+        'an explicit interruption requires an unknown result and forbids later attempts' => static function (): void {
+            $a = new Delivery('order-42', 'order.created', recipient(), route('a', 'mail'));
+            $b = new Delivery('order-42', 'order.created', recipient(), route('b', 'mail'));
+            foreach ([null, SubmissionResult::accepted(), SubmissionResult::rejected('no'), SubmissionResult::unavailable('offline')] as $outcome) {
+                throws(InvalidArgumentException::class, static fn () => new \Componenta\Notification\RouteResult(0, 'a', 'mail', $a->id, $outcome, interrupted: true));
+            }
+            $interrupted = new \Componenta\Notification\RouteResult(0, 'a', 'mail', $a->id, SubmissionResult::unknown('channel_exception'), interrupted: true);
+            foreach ([SubmissionResult::accepted(), SubmissionResult::unknown('timeout')] as $outcome) {
+                $later = new \Componenta\Notification\RouteResult(1, 'b', 'mail', $b->id, $outcome);
+                throws(InvalidArgumentException::class, static fn () => new \Componenta\Notification\DeliveryReport('order-42', 'order.created', recipient()->id, $interrupted, $later));
+            }
+            $skipped = new \Componenta\Notification\RouteResult(0, 'a', 'mail', $a->id, null);
+            $lateInterrupt = new \Componenta\Notification\RouteResult(1, 'b', 'mail', $b->id, SubmissionResult::unknown('channel_exception'), interrupted: true);
+            throws(InvalidArgumentException::class, static fn () => new \Componenta\Notification\DeliveryReport('order-42', 'order.created', recipient()->id, $skipped, $lateInterrupt));
+        },
+        'standalone groups reject more routes than can occur in a plan or report' => static function (): void {
+            $routes = [];
+            $results = [];
+            for ($i = 0; $i < 257; ++$i) {
+                $route = route('r' . $i, 'mail');
+                $routes[] = $route;
+                $delivery = new Delivery('order-42', 'order.created', recipient(), $route);
+                $results[] = new \Componenta\Notification\RouteResult(0, $route->id, 'mail', $delivery->id, SubmissionResult::rejected('no'));
+            }
+            same(256, count((new DeliveryGroup(...array_slice($routes, 0, 256)))->routes));
+            same(256, count((new \Componenta\Notification\DeliveryGroupResult(...array_slice($results, 0, 256)))->routes));
+            throws(InvalidArgumentException::class, static fn () => new DeliveryGroup(...$routes));
+            throws(InvalidArgumentException::class, static fn () => new \Componenta\Notification\DeliveryGroupResult(...$results));
         },
         'reports enforce the same route bound as plans' => static function (): void {
             $routes = [];
@@ -282,6 +331,8 @@ function contractCases(): array
                                 same([$first, $second, $third, $fourth][$failure], $e->getPrevious());
                                 $report = $e->partialReport;
                             }
+                            same($failure === null ? null : ['a', 'b', 'c', 'd'][$failure], $report->interruptedRouteId);
+                            same(array_map(static fn (int $offset): bool => $offset === $failure, [0, 1, 2, 3]), array_map(static fn ($r): bool => $r->interrupted, $report->routes));
                             $expected = [...$left[0], ...$right[0]];
                             same($expected, array_map(static fn ($r) => $r->result?->status->value, $report->routes));
                             same([$left[1], $right[1]], array_map(static fn ($g) => $g->status->value, $report->groups));
@@ -369,6 +420,62 @@ function contractCases(): array
             $n = new Notifier($resolver, $mail);
             same($failure, throws(RuntimeException::class, static fn () => $n->send(notification(), recipient())));
             same([], $mail->sent);
+        },
+        'a preflight exception never submits an earlier group' => static function (): void {
+            $mail = new SpyChannel('mail', SubmissionResult::accepted());
+            $failure = new RuntimeException('preflight failed');
+            $bad = new class($failure) implements ChannelInterface {
+                public string $name = 'bad';
+                public function __construct(private readonly Throwable $failure) {}
+                public function supports(ChannelMessageInterface $message): bool { throw $this->failure; }
+                public function send(Delivery $delivery): SubmissionResult { throw new LogicException('Submission must not run.'); }
+            };
+            $plan = new DeliveryPlan(new DeliveryGroup(route('a', 'mail')), new DeliveryGroup(route('b', 'bad')));
+            same($failure, throws(RuntimeException::class, static fn () => notifier($plan, $mail, $bad)->send(notification(), recipient())));
+            same([], $mail->sent);
+        },
+        'an unexpected error preserves the cause without exposing it in the dispatch message' => static function (): void {
+            $cause = new \TypeError('private-provider-detail');
+            $mail = new SpyChannel('mail', $cause);
+            $sms = new SpyChannel('sms', SubmissionResult::accepted());
+            $plan = new DeliveryPlan(new DeliveryGroup(route('a', 'mail'), route('b', 'sms')));
+            $error = throws(DispatchException::class, static fn () => notifier($plan, $mail, $sms)->send(notification(), recipient()));
+            if (!$error instanceof DispatchException) { throw new LogicException('Wrong exception type.'); }
+            same($cause, $error->getPrevious());
+            same(false, str_contains($error->getMessage(), 'private-provider-detail'));
+            same('a', $error->partialReport->interruptedRouteId);
+            same([], $sms->sent);
+        },
+        'channel or message identity drift before preflight is rejected' => static function (): void {
+            $channel = new class implements ChannelInterface {
+                public string $name = 'mail';
+                public int $calls = 0;
+                public function supports(ChannelMessageInterface $message): bool { return true; }
+                public function send(Delivery $delivery): SubmissionResult { ++$this->calls; return SubmissionResult::accepted(); }
+            };
+            $message = new class implements ChannelMessageInterface { public string $channel = 'mail'; };
+            $plan = new DeliveryPlan(new DeliveryGroup(new Route('a', $message)));
+            $n = notifier($plan, $channel);
+            $channel->name = 'sms';
+            throws(InvalidArgumentException::class, static fn () => $n->send(notification(), recipient()));
+            same(0, $channel->calls);
+            $channel->name = 'mail';
+            $message->channel = 'sms';
+            throws(InvalidArgumentException::class, static fn () => $n->send(notification(), recipient()));
+            same(0, $channel->calls);
+            $message->channel = 'mail';
+            same(SubmissionStatus::Accepted, $n->send(notification(), recipient())->routes[0]->result?->status);
+            same(1, $channel->calls);
+        },
+        'locale and opaque reference validation preserve their specified byte boundaries' => static function (): void {
+            foreach (['', '-en', 'en-', 'en--US', 'en_US', "en\n", str_repeat('a', 129)] as $locale) {
+                throws(InvalidArgumentException::class, static fn () => new Recipient('user', $locale));
+            }
+            same(null, (new Recipient('user'))->locale);
+            same(str_repeat('a', 128), (new Recipient('user', str_repeat('a', 128)))->locale);
+            $reference = str_repeat("\x00\xff", 512);
+            same($reference, SubmissionResult::accepted($reference)->providerReference);
+            same($reference, SubmissionResult::unknown('timeout', $reference)->providerReference);
         },
         'named variadic keys preserve ordered list semantics' => static function (): void {
             $mail = new SpyChannel('mail', SubmissionResult::accepted());

@@ -11,6 +11,8 @@ final readonly class DeliveryReport
     /** @var list<DeliveryGroupResult> */
     public array $groups;
 
+    public ?string $interruptedRouteId;
+
     public function __construct(public string $notificationId, public string $notificationType, public string $recipientId, RouteResult ...$routes)
     {
         Identifier::validate($notificationId);
@@ -24,6 +26,8 @@ final readonly class DeliveryReport
         $groups = [];
         $seen = [];
         $lastIndex = -1;
+        $interruptedRouteId = null;
+        $interruptedGroupIndex = null;
         foreach ($this->routes as $route) {
             $key = 'r:' . $route->routeId;
             if (isset($seen[$key])) {
@@ -37,23 +41,25 @@ final readonly class DeliveryReport
             if ($route->deliveryId !== Identifier::delivery($notificationType, $notificationId, $recipientId, $route->routeId, $route->channel)) {
                 throw new \InvalidArgumentException('Report delivery identity does not match the route.');
             }
+            if ($interruptedRouteId !== null && $route->result !== null) {
+                throw new \InvalidArgumentException('A report cannot resume after an interruption.');
+            }
+            if ($route->interrupted) {
+                $interruptedRouteId = $route->routeId;
+                $interruptedGroupIndex = $route->groupIndex;
+            }
             $groups[$lastIndex][] = $route;
         }
 
         $results = [];
-        $previous = null;
         foreach ($groups as $group) {
             $result = new DeliveryGroupResult(...$group);
-            if ($result->status === GroupStatus::NotAttempted) {
-                if ($previous !== GroupStatus::Unknown && $previous !== GroupStatus::NotAttempted) {
-                    throw new \InvalidArgumentException('An unattempted group must follow an interrupted dispatch.');
-                }
-            } elseif ($previous === GroupStatus::NotAttempted) {
-                throw new \InvalidArgumentException('A report cannot resume after an unattempted group.');
+            if ($result->status === GroupStatus::NotAttempted && ($interruptedGroupIndex === null || $result->index <= $interruptedGroupIndex)) {
+                throw new \InvalidArgumentException('An unattempted group must follow an interrupted dispatch.');
             }
-            $previous = $result->status;
             $results[] = $result;
         }
+        $this->interruptedRouteId = $interruptedRouteId;
         $this->groups = $results;
     }
 }

@@ -11,7 +11,11 @@ final readonly class RouteResult
         public string $channel,
         public string $deliveryId,
         public ?SubmissionResult $result,
+        public bool $interrupted = false,
     ) {
+        if ($interrupted && $result?->status !== SubmissionStatus::Unknown) {
+            throw new \InvalidArgumentException('An interrupted route must have an unknown submission outcome.');
+        }
         if ($groupIndex < 0 || $groupIndex >= DeliveryPlan::MAX_ROUTES) {
             throw new \InvalidArgumentException('Invalid delivery group index.');
         }

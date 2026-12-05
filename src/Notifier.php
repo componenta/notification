@@ -50,7 +50,7 @@ final readonly class Notifier implements NotifierInterface
                 try {
                     $submission = $channel->send($delivery);
                 } catch (\Throwable $failure) {
-                    $results[$index] = new RouteResult($groupIndex, $delivery->route->id, $delivery->route->channel, $delivery->id, SubmissionResult::unknown('channel_exception'));
+                    $results[$index] = new RouteResult($groupIndex, $delivery->route->id, $delivery->route->channel, $delivery->id, SubmissionResult::unknown('channel_exception'), interrupted: true);
                     throw new DispatchException($delivery->route->id, new DeliveryReport($id, $type, $recipient->id, ...$results), $failure);
                 }
                 $results[$index] = new RouteResult($groupIndex, $delivery->route->id, $delivery->route->channel, $delivery->id, $submission);

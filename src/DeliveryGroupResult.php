@@ -13,6 +13,9 @@ final readonly class DeliveryGroupResult
 
     public function __construct(RouteResult $first, RouteResult ...$alternatives)
     {
+        if (count($alternatives) >= DeliveryPlan::MAX_ROUTES) {
+            throw new \InvalidArgumentException('Group report exceeds the route limit.');
+        }
         $this->index = $first->groupIndex;
         $this->routes = [$first, ...array_values($alternatives)];
         $status = GroupStatus::NotAttempted;
