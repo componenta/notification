@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 namespace Componenta\Notification\Tests;
 
-use Componenta\Notification\{BasicNotification, CallbackRouteResolver, ChannelInterface, ChannelMessageInterface, Delivery, DeliveryGroup, DeliveryPlan, DeliveryReport, NotificationInterface, Notifier, Recipient, Route, RouteResult, SubmissionResult, SubmissionStatus};
+use Componenta\Notification\{BasicNotification, CallbackRouteResolver, ChannelInterface, ChannelMessageInterface, Delivery, DeliveryGroup, DeliveryGroupResult, DeliveryPlan, DeliveryReport, NotificationInterface, Notifier, Recipient, Route, RouteResult, SubmissionResult, SubmissionStatus};
 use Closure;
 use InvalidArgumentException;
 use LogicException;
@@ -110,6 +110,33 @@ function boundaryCases(): array
                 throws(InvalidArgumentException::class, static fn () => $n->send($notification, recipient(), new DeliveryPlan(new DeliveryGroup(route('a', 'mail')))));
             }
             same([], $mail->sent);
+        },
+        'named variadic inputs produce ordered lists at each public route boundary' => static function (): void {
+            $firstRoute = route('first', 'mail');
+            $secondRoute = route('second', 'mail');
+            $group = new DeliveryGroup($firstRoute, alternative: $secondRoute);
+            same([$firstRoute, $secondRoute], $group->routes);
+
+            $first = new RouteResult(0, 'first', 'mail', (new Delivery('id', 'type', new Recipient('recipient'), $firstRoute))->id, SubmissionResult::rejected('refused'));
+            $second = new RouteResult(0, 'second', 'mail', (new Delivery('id', 'type', new Recipient('recipient'), $secondRoute))->id, SubmissionResult::accepted());
+            $result = new DeliveryGroupResult($first, alternative: $second);
+            same([$first, $second], $result->routes);
+
+            $report = new DeliveryReport('id', 'type', 'recipient', primary: $first, fallback: $second);
+            same([$first, $second], $report->routes);
+            same([$first, $second], $report->groups[0]->routes);
+        },
+        'the global report limit applies even when every individual group is below the limit' => static function (): void {
+            $results = [];
+            $recipient = new Recipient('recipient');
+            for ($i = 0; $i < 257; ++$i) {
+                $delivery = new Delivery('id', 'type', $recipient, route('r' . $i, 'mail'));
+                $results[] = new RouteResult($i < 128 ? 0 : 1, $delivery->route->id, 'mail', $delivery->id, SubmissionResult::rejected('refused'));
+            }
+            $report = new DeliveryReport('id', 'type', $recipient->id, ...array_slice($results, 0, 256));
+            same(256, count($report->routes));
+            same([128, 128], array_map(static fn (DeliveryGroupResult $group): int => count($group->routes), $report->groups));
+            throws(InvalidArgumentException::class, static fn () => new DeliveryReport('id', 'type', $recipient->id, ...$results));
         },
         'computed property implementations substitute for stored notification and channel properties' => static function (): void {
             $notification = new class implements NotificationInterface {
