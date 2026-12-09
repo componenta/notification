@@ -2,15 +2,13 @@
 
 Framework-independent synchronous notification routing for PHP 8.4+. The core submits typed messages to replaceable channels, reports individual outcomes and never automatically falls back after uncertain provider acceptance. No runtime Composer dependencies.
 
-**Development preview:** no production transport, persistent delivery tracking or durable duplicate suppression is included. See the [observable contract](docs/contract.md) before implementing a channel. [Русская версия](README.ru.md).
+Applications supply channel adapters and own durable delivery tracking and deduplication. See the [observable contract](docs/contract.md) before implementing a channel. [Русская версия](README.ru.md).
 
 ## Installation
 
 ```sh
 composer require componenta/notification
 ```
-
-Until a stable tag is published, use an explicit development checkout or an approved VCS dependency rather than assuming a registry release exists.
 
 ## Usage
 
