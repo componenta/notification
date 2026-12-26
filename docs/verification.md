@@ -28,17 +28,19 @@ This revision: PHP 8.4.24, 33 standalone cases and zero failures, including the 
 
 The dispatcher now prepares a flat list, then creates exactly one route result per planned route. After an unexpected error, it records the remaining routes as unattempted without invoking any further channels. Preflight still finishes before any submission. The 33 contract cases pass against both the corrected pre-optimization implementation and the optimized implementation. All ten isolated, syntax-valid targeted source mutations (interruption constraints, fallback, continuation, identity drift, group limits and locale validation) were detected by the shared contract suite on the optimized code. This is targeted fault injection, not a full Infection MSI measurement.
 
-Reproduce the CPU/allocation benchmark with `php benchmarks/run.php 256 accepted` (or `fallback`, `exhausted`). The fixtures use a no-I/O channel and a fixed prepared plan; each measurement is the median of five warmed samples in a fresh CLI process, with identical work per sample. Peak deltas use PHP's allocator accounting after warm-up, not operating-system RSS. PHP 8.4.24, x86_64, default CLI settings; compare against the immediately preceding corrected implementation. Values are per dispatch, not per route.
+Reproduce the CPU/allocation benchmark with `php benchmarks/run.php 256 accepted`. The `first-accepted` mode accepts the first of several alternatives. The `fallback` mode makes the first route unavailable and accepts the second. The `exhausted` mode uses independent unavailable groups, while `fallback-exhausted` exhausts the alternatives in one group. An untimed dispatch checks the route order, submission outcomes and group results. Each measurement is the median of five warmed samples in a fresh CLI process. Peak deltas use PHP's allocator accounting after warm-up.
+
+Historical results below use PHP 8.4.24 x86_64 and compare with the immediately preceding corrected implementation. Values are per dispatch.
 
 | Routes / mode | Before (us) | After (us) | Before peak delta (B) | After peak delta (B) |
 | --- | ---: | ---: | ---: | ---: |
 | 1 accepted | 4.128 | 3.249 | 3400 | 3184 |
 | 16 accepted | 43.794 | 34.991 | 25376 | 21920 |
 | 256 accepted | 665.492 | 558.471 | 406624 | 351328 |
-| 256 fallback | 430.995 | 441.147 | 249192 | 248976 |
+| 256 first-accepted | 430.995 | 441.147 | 249192 | 248976 |
 | 256 exhausted | 672.279 | 567.251 | 406624 | 351328 |
 
-Reversed-order fallback controls gave before/after 423.653/432.163 and 424.724/421.454 us. The fallback path is effectively unchanged within observed run-to-run variation; do not claim a speed-up there. No production-provider latency, concurrency or real network throughput was measured. Benchmark figures are indicative, not service-level guarantees.
+Reversed-order first-accepted controls gave before/after 423.653/432.163 and 424.724/421.454 us. Those differences fall within observed run-to-run variation. The figures describe local dispatch through the no-I/O fixture.
 
 ## Independent report-model and diagnostic audit
 
